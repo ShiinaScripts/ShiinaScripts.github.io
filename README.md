@@ -1,5 +1,7 @@
 # seyeumi.github.io
-Site
+Site  
+Crazy timer now waow  
+Use `?autostart=1`
 
 # Ricing checklist for new install
 
