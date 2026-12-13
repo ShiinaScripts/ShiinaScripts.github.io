@@ -16,25 +16,26 @@
     size=160         font size in px (default scales with the window)
     cap=100          stop if the timer reaches this many hours (default 100)
     seed=123         repeatable random events
-    fresh=1          ignore any saved state and start over
+    resume=1         after a reload, carry on from the saved time instead of restarting
+    restart=0        don't restart the timer when OBS shows the source
   Hotkeys (OBS: right-click the source > Interact): Space start/pause, R reset
 -->
 <style>
   :root { --outline:0.0450em 0.0000em 0 #000,0.0441em 0.0088em 0 #000,0.0416em 0.0172em 0 #000,0.0374em 0.0250em 0 #000,0.0318em 0.0318em 0 #000,0.0250em 0.0374em 0 #000,0.0172em 0.0416em 0 #000,0.0088em 0.0441em 0 #000,0.0000em 0.0450em 0 #000,-0.0088em 0.0441em 0 #000,-0.0172em 0.0416em 0 #000,-0.0250em 0.0374em 0 #000,-0.0318em 0.0318em 0 #000,-0.0374em 0.0250em 0 #000,-0.0416em 0.0172em 0 #000,-0.0441em 0.0088em 0 #000,-0.0450em 0.0000em 0 #000,-0.0441em -0.0088em 0 #000,-0.0416em -0.0172em 0 #000,-0.0374em -0.0250em 0 #000,-0.0318em -0.0318em 0 #000,-0.0250em -0.0374em 0 #000,-0.0172em -0.0416em 0 #000,-0.0088em -0.0441em 0 #000,-0.0000em -0.0450em 0 #000,0.0088em -0.0441em 0 #000,0.0172em -0.0416em 0 #000,0.0250em -0.0374em 0 #000,0.0318em -0.0318em 0 #000,0.0374em -0.0250em 0 #000,0.0416em -0.0172em 0 #000,0.0441em -0.0088em 0 #000,0.0225em 0.0000em 0 #000,0.0208em 0.0086em 0 #000,0.0159em 0.0159em 0 #000,0.0086em 0.0208em 0 #000,0.0000em 0.0225em 0 #000,-0.0086em 0.0208em 0 #000,-0.0159em 0.0159em 0 #000,-0.0208em 0.0086em 0 #000,-0.0225em 0.0000em 0 #000,-0.0208em -0.0086em 0 #000,-0.0159em -0.0159em 0 #000,-0.0086em -0.0208em 0 #000,-0.0000em -0.0225em 0 #000,0.0086em -0.0208em 0 #000,0.0159em -0.0159em 0 #000,0.0208em -0.0086em 0 #000; }
+  :root { --fs:calc(var(--size, 22vw) * var(--fit, 1)); }
   html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
   body { font-family:"Cascadia Code","Consolas","SF Mono",ui-monospace,monospace; color:#fff; }
 
   #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
-  #box { position:relative; text-align:center; transform:translate(var(--mx,0px), var(--my,0px));
-         transition:transform .8s cubic-bezier(.2,.8,.2,1); }
-  #time { font-size:var(--size, 22vw); font-weight:700; line-height:1; letter-spacing:.02em;
+  #box { position:relative; text-align:center; }
+  #time { font-size:var(--fs); font-weight:700; line-height:1; letter-spacing:.02em;
           font-variant-numeric:tabular-nums; white-space:nowrap;
           text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55);
           transition:color .2s; }
-  #note { height:1.4em; margin-top:.3em; font-size:calc(var(--size, 22vw) * .16); font-weight:700;
+  #note { height:1.4em; margin-top:.3em; font-size:calc(var(--fs) * .16); font-weight:700;
           text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55); opacity:0; transition:opacity .25s; }
   #note.show { opacity:1; }
-  #badge { position:absolute; right:0; top:0; transform:translate(105%, 0); font-size:calc(var(--size, 22vw) * .16);
+  #badge { position:absolute; right:0; top:0; transform:translate(105%, 0); font-size:calc(var(--fs) * .16);
            font-weight:700; text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55); white-space:nowrap; }
 
   /* states */
@@ -46,7 +47,7 @@
   /* BEE MODE */
   .bee #time { color:#ffd21f; animation:buzz .12s linear infinite; }
   @keyframes buzz { 0% { transform:translate(1px,0) rotate(-.4deg); } 50% { transform:translate(-1px,1px) rotate(.4deg); } 100% { transform:translate(0,-1px); } }
-  .bee-fly { position:fixed; font-size:calc(var(--size, 22vw) * .22); pointer-events:none; z-index:5;
+  .bee-fly { position:fixed; font-size:calc(var(--fs) * .22); pointer-events:none; z-index:5;
              animation:fly var(--dur,5s) linear forwards; filter:drop-shadow(0 0 4px #000); }
   @keyframes fly { from { transform:translate(0,0) rotate(0deg); } to { transform:translate(var(--dx), var(--dy)) rotate(var(--rot)); } }
 
@@ -111,7 +112,7 @@ function save() {
   try { localStorage.setItem(STORE, JSON.stringify({ timer: s.timer, speed: s.speed, frozen: s.frozen, running: s.running, done: s.done })); } catch (e) {}
 }
 function load() {
-  if (q.get("fresh") === "1") return;
+  if (q.get("resume") !== "1") return;      // default: every load starts a fresh timer
   try {
     const d = JSON.parse(localStorage.getItem(STORE) || "null");
     if (d && isFinite(d.timer)) Object.assign(s, d);
@@ -127,6 +128,17 @@ function fmt(t) {
   return Math.floor(t / 60) + ":" + pad(t % 60);
 }
 
+// Shrink the text if it (plus the 2x / 0.5x badge) would run off the screen, e.g. h:mm:ss.
+function fit() {
+  const root = document.documentElement.style;
+  root.setProperty("--fit", 1);
+  const timeW = $("time").getBoundingClientRect().width;
+  const badgeW = $("badge").textContent ? $("badge").getBoundingClientRect().width * 1.1 : 0;
+  const needed = timeW + 2 * badgeW;               // badge sits to the right, so reserve both sides
+  const f = Math.min(1, innerWidth * 0.94 / needed);
+  root.setProperty("--fit", f.toFixed(4));
+}
+
 function draw() {
   $("time").textContent = fmt(s.timer);
   const b = document.body.classList;
@@ -136,6 +148,7 @@ function draw() {
   b.toggle("done", s.done);
   $("badge").textContent = s.speed < 1 ? "2x" : s.speed > 1 ? "0.5x" : "";
   $("bStart").textContent = s.running ? "Pause" : "Start";
+  fit();
 }
 
 let noteTimer;
@@ -148,15 +161,6 @@ function announce(text) {
 }
 
 /* ---------- cosmetic events ---------- */
-function moveTimer() {
-  const box = $("box").getBoundingClientRect();
-  const maxX = Math.max(0, (innerWidth - box.width) / 2), maxY = Math.max(0, (innerHeight - box.height) / 2);
-  // box.width includes the current offset only via transform, so use the natural size
-  const x = (rng() * 2 - 1) * maxX, y = (rng() * 2 - 1) * maxY;
-  const st = $("box").style;
-  st.setProperty("--mx", x.toFixed(0) + "px"); st.setProperty("--my", y.toFixed(0) + "px");
-}
-
 let beeUntil = 0;
 function beeMode() {
   document.body.classList.add("bee");
@@ -204,7 +208,7 @@ function applyEvent(e) {
     }
     case "fast": s.speed = 0.5; return "Seconds are 2x faster";
     case "slow": s.speed = 2; return "Seconds are 2x longer";
-    case "move": moveTimer(); return "";
+    case "move": return "";   // timer stays put (the original's "move on screen" event does nothing here)
     case "bee": beeMode(); return "BEE MODE \u{1F41D}";
   }
   return "";
@@ -243,7 +247,6 @@ function reset(newStart) {
   clearTimeout(loop);
   Object.assign(s, { timer: newStart ?? START, speed: 1, frozen: 0, running: false, done: false });
   document.body.classList.remove("bee");
-  const st = $("box").style; st.setProperty("--mx", "0px"); st.setProperty("--my", "0px");
   $("note").classList.remove("show");
   draw(); save();
 }
@@ -252,11 +255,20 @@ function reset(newStart) {
 const toggle = () => (s.running ? pause() : start());
 $("bStart").addEventListener("click", toggle);
 $("bReset").addEventListener("click", () => reset(Math.max(1, parseTime($("iStart").value, START))));
+addEventListener("resize", fit);
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT") return;
   if (e.code === "Space") { e.preventDefault(); toggle(); }
   else if (e.key === "r" || e.key === "R") reset();
 });
+
+// OBS tells browser sources when they are shown/hidden: restart from the top each time it is shown.
+if (q.get("restart") !== "0") {
+  addEventListener("obsSourceVisibleChanged", e => {
+    if (e.detail && e.detail.visible) { reset(); start(); }
+    else pause();
+  });
+}
 
 load();
 $("iStart").value = fmt(START);
