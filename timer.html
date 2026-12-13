@@ -20,6 +20,7 @@
   Hotkeys (OBS: right-click the source > Interact): Space start/pause, R reset
 -->
 <style>
+  :root { --outline:0.0450em 0.0000em 0 #000,0.0441em 0.0088em 0 #000,0.0416em 0.0172em 0 #000,0.0374em 0.0250em 0 #000,0.0318em 0.0318em 0 #000,0.0250em 0.0374em 0 #000,0.0172em 0.0416em 0 #000,0.0088em 0.0441em 0 #000,0.0000em 0.0450em 0 #000,-0.0088em 0.0441em 0 #000,-0.0172em 0.0416em 0 #000,-0.0250em 0.0374em 0 #000,-0.0318em 0.0318em 0 #000,-0.0374em 0.0250em 0 #000,-0.0416em 0.0172em 0 #000,-0.0441em 0.0088em 0 #000,-0.0450em 0.0000em 0 #000,-0.0441em -0.0088em 0 #000,-0.0416em -0.0172em 0 #000,-0.0374em -0.0250em 0 #000,-0.0318em -0.0318em 0 #000,-0.0250em -0.0374em 0 #000,-0.0172em -0.0416em 0 #000,-0.0088em -0.0441em 0 #000,-0.0000em -0.0450em 0 #000,0.0088em -0.0441em 0 #000,0.0172em -0.0416em 0 #000,0.0250em -0.0374em 0 #000,0.0318em -0.0318em 0 #000,0.0374em -0.0250em 0 #000,0.0416em -0.0172em 0 #000,0.0441em -0.0088em 0 #000,0.0225em 0.0000em 0 #000,0.0208em 0.0086em 0 #000,0.0159em 0.0159em 0 #000,0.0086em 0.0208em 0 #000,0.0000em 0.0225em 0 #000,-0.0086em 0.0208em 0 #000,-0.0159em 0.0159em 0 #000,-0.0208em 0.0086em 0 #000,-0.0225em 0.0000em 0 #000,-0.0208em -0.0086em 0 #000,-0.0159em -0.0159em 0 #000,-0.0086em -0.0208em 0 #000,-0.0000em -0.0225em 0 #000,0.0086em -0.0208em 0 #000,0.0159em -0.0159em 0 #000,0.0208em -0.0086em 0 #000; }
   html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
   body { font-family:"Cascadia Code","Consolas","SF Mono",ui-monospace,monospace; color:#fff; }
 
@@ -28,14 +29,13 @@
          transition:transform .8s cubic-bezier(.2,.8,.2,1); }
   #time { font-size:var(--size, 22vw); font-weight:700; line-height:1; letter-spacing:.02em;
           font-variant-numeric:tabular-nums; white-space:nowrap;
-          text-shadow:0 0 .04em #000, 0 0 .08em #000, .03em .03em 0 #000, -.03em -.03em 0 #000,
-                      .03em -.03em 0 #000, -.03em .03em 0 #000;
+          text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55);
           transition:color .2s; }
   #note { height:1.4em; margin-top:.3em; font-size:calc(var(--size, 22vw) * .16); font-weight:700;
-          text-shadow:0 0 6px #000, 1px 1px 0 #000, -1px -1px 0 #000; opacity:0; transition:opacity .25s; }
+          text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55); opacity:0; transition:opacity .25s; }
   #note.show { opacity:1; }
   #badge { position:absolute; right:0; top:0; transform:translate(105%, 0); font-size:calc(var(--size, 22vw) * .16);
-           font-weight:700; text-shadow:0 0 6px #000; white-space:nowrap; }
+           font-weight:700; text-shadow:var(--outline), 0 .05em .1em rgba(0,0,0,.55); white-space:nowrap; }
 
   /* states */
   .frozen #time { color:#9be7ff; }
