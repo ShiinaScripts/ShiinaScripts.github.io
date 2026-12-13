@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timer</title>
+<!--
+  Live "messed up" countdown timer for OBS browser sources.
+  Rules ported from ThatAmuzak/DougDougTimerSimulations (MIT License, (c) 2024 Amuzak) - see LICENSE.
+
+  URL options (all optional), e.g.  /timer/?start=10:00&autostart=1
+    start=10:00      starting time (m:ss, h:mm:ss or plain seconds)
+    autostart=1      begin counting as soon as the page loads
+    controls=1       show Start/Pause/Reset buttons (handy for testing in a normal browser)
+    events=0         hide the little "+1 minute" style announcements
+    size=160         font size in px (default scales with the window)
+    cap=100          stop if the timer reaches this many hours (default 100)
+    seed=123         repeatable random events
+    fresh=1          ignore any saved state and start over
+  Hotkeys (OBS: right-click the source > Interact): Space start/pause, R reset
+-->
+<style>
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+  body { font-family:"Cascadia Code","Consolas","SF Mono",ui-monospace,monospace; color:#fff; }
+
+  #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  #box { position:relative; text-align:center; transform:translate(var(--mx,0px), var(--my,0px));
+         transition:transform .8s cubic-bezier(.2,.8,.2,1); }
+  #time { font-size:var(--size, 22vw); font-weight:700; line-height:1; letter-spacing:.02em;
+          font-variant-numeric:tabular-nums; white-space:nowrap;
+          text-shadow:0 0 .04em #000, 0 0 .08em #000, .03em .03em 0 #000, -.03em -.03em 0 #000,
+                      .03em -.03em 0 #000, -.03em .03em 0 #000;
+          transition:color .2s; }
+  #note { height:1.4em; margin-top:.3em; font-size:calc(var(--size, 22vw) * .16); font-weight:700;
+          text-shadow:0 0 6px #000, 1px 1px 0 #000, -1px -1px 0 #000; opacity:0; transition:opacity .25s; }
+  #note.show { opacity:1; }
+  #badge { position:absolute; right:0; top:0; transform:translate(105%, 0); font-size:calc(var(--size, 22vw) * .16);
+           font-weight:700; text-shadow:0 0 6px #000; white-space:nowrap; }
+
+  /* states */
+  .frozen #time { color:#9be7ff; }
+  .fast #badge { color:#7ee787; } .slow #badge { color:#f78166; }
+  .done #time { color:#ff5d5d; animation:pulse 1s steps(2) infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+
+  /* BEE MODE */
+  .bee #time { color:#ffd21f; animation:buzz .12s linear infinite; }
+  @keyframes buzz { 0% { transform:translate(1px,0) rotate(-.4deg); } 50% { transform:translate(-1px,1px) rotate(.4deg); } 100% { transform:translate(0,-1px); } }
+  .bee-fly { position:fixed; font-size:calc(var(--size, 22vw) * .22); pointer-events:none; z-index:5;
+             animation:fly var(--dur,5s) linear forwards; filter:drop-shadow(0 0 4px #000); }
+  @keyframes fly { from { transform:translate(0,0) rotate(0deg); } to { transform:translate(var(--dx), var(--dy)) rotate(var(--rot)); } }
+
+  /* optional controls */
+  #controls { position:fixed; left:8px; bottom:8px; display:none; gap:6px; align-items:center; font:13px system-ui,sans-serif; }
+  .showcontrols #controls { display:flex; }
+  #controls button, #controls input { font:inherit; padding:5px 10px; border-radius:5px; border:1px solid #444;
+                                      background:#21262d; color:#e6edf3; cursor:pointer; }
+  #controls input { width:80px; cursor:text; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="box">
+    <div id="time">10:00</div>
+    <div id="badge"></div>
+    <div id="note"></div>
+  </div>
+</div>
+<div id="controls">
+  <button id="bStart">Start</button>
+  <button id="bReset">Reset</button>
+  <input id="iStart" value="10:00" title="Start time (m:ss)">
+</div>
+
+<script>
+"use strict";
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) && isFinite(+q.get(k)) ? +q.get(k) : d);
+
+function parseTime(str, fallback) {
+  if (str == null || str === "") return fallback;
+  const parts = String(str).split(":").map(Number);
+  if (parts.some(n => !isFinite(n) || n < 0)) return fallback;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
+/* ---------- config ---------- */
+const START = Math.max(1, parseTime(q.get("start"), 600));
+const MAX = Math.max(1, num("cap", 100)) * 3600;
+const TICK_MS = Math.max(10, num("tick", 1000));          // (debug) base length of one timer-second
+const SHOW_EVENTS = q.get("events") !== "0";
+const STORE = "doug-timer-state:" + START;
+
+if (q.has("size")) document.documentElement.style.setProperty("--size", num("size", 160) + "px");
+if (q.get("controls") === "1") document.body.classList.add("showcontrols");
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rng = q.has("seed") ? mulberry32(num("seed", 1) >>> 0) : Math.random;
+
+/* ---------- state ---------- */
+const s = { timer: START, speed: 1, frozen: 0, running: false, done: false };
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ timer: s.timer, speed: s.speed, frozen: s.frozen, running: s.running, done: s.done })); } catch (e) {}
+}
+function load() {
+  if (q.get("fresh") === "1") return;
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE) || "null");
+    if (d && isFinite(d.timer)) Object.assign(s, d);
+  } catch (e) {}
+}
+
+/* ---------- display ---------- */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+function fmt(t) {
+  t = Math.max(0, Math.floor(t));
+  if (t >= 3600) return Math.floor(t / 3600) + ":" + pad(Math.floor((t % 3600) / 60)) + ":" + pad(t % 60);
+  return Math.floor(t / 60) + ":" + pad(t % 60);
+}
+
+function draw() {
+  $("time").textContent = fmt(s.timer);
+  const b = document.body.classList;
+  b.toggle("frozen", s.frozen > 0);
+  b.toggle("fast", s.speed < 1);
+  b.toggle("slow", s.speed > 1);
+  b.toggle("done", s.done);
+  $("badge").textContent = s.speed < 1 ? "2x" : s.speed > 1 ? "0.5x" : "";
+  $("bStart").textContent = s.running ? "Pause" : "Start";
+}
+
+let noteTimer;
+function announce(text) {
+  if (!SHOW_EVENTS || !text) return;
+  const n = $("note");
+  n.textContent = text; n.classList.add("show");
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => n.classList.remove("show"), 2500);
+}
+
+/* ---------- cosmetic events ---------- */
+function moveTimer() {
+  const box = $("box").getBoundingClientRect();
+  const maxX = Math.max(0, (innerWidth - box.width) / 2), maxY = Math.max(0, (innerHeight - box.height) / 2);
+  // box.width includes the current offset only via transform, so use the natural size
+  const x = (rng() * 2 - 1) * maxX, y = (rng() * 2 - 1) * maxY;
+  const st = $("box").style;
+  st.setProperty("--mx", x.toFixed(0) + "px"); st.setProperty("--my", y.toFixed(0) + "px");
+}
+
+let beeUntil = 0;
+function beeMode() {
+  document.body.classList.add("bee");
+  beeUntil = Date.now() + 10000;
+  for (let i = 0; i < 10; i++) {
+    const bee = document.createElement("div");
+    bee.className = "bee-fly"; bee.textContent = "\u{1F41D}";
+    const fromLeft = rng() < 0.5;
+    bee.style.left = (fromLeft ? -60 : innerWidth + 10) + "px";
+    bee.style.top = (rng() * (innerHeight - 60)) + "px";
+    bee.style.setProperty("--dx", (fromLeft ? 1 : -1) * (innerWidth + 120) + "px");
+    bee.style.setProperty("--dy", ((rng() - 0.5) * 300).toFixed(0) + "px");
+    bee.style.setProperty("--rot", ((rng() - 0.5) * 60).toFixed(0) + "deg");
+    bee.style.setProperty("--dur", (3 + rng() * 4).toFixed(1) + "s");
+    document.body.appendChild(bee);
+    bee.addEventListener("animationend", () => bee.remove());
+  }
+  setTimeout(() => { if (Date.now() >= beeUntil) document.body.classList.remove("bee"); }, 10100);
+}
+
+/* ---------- the rules ---------- */
+// One roll per tick: 1-100 picks exactly one outcome.
+function roll() {
+  const r = Math.floor(rng() * 100) + 1;
+  if (r <= 5) return "addSecond";    // 5%
+  if (r === 6) return "addMinute";   // 1%
+  if (r === 7) return "dropMinute";  // 1%
+  if (r <= 12) return "freeze";      // 5%
+  return ["double", "halve", "swap", "round", "fast", "slow", "move", "bee"][r - 13] || null; // 13-20, 1% each
+}
+
+function applyEvent(e) {
+  switch (e) {
+    case "addSecond": s.timer += 1; return "+1 second";
+    case "addMinute": s.timer += 60; return "+1 minute";
+    case "dropMinute": s.timer = Math.max(0, s.timer - 60); return "-1 minute";
+    case "freeze": s.frozen = 5; return "FROZEN";
+    case "double": s.timer = Math.min(s.timer * 2, MAX); return "Time x2";
+    case "halve": s.timer = Math.floor(s.timer / 2); return "Time \u00F72";
+    case "swap": s.timer = Math.min((s.timer % 60) * 60 + Math.floor(s.timer / 60), MAX); return "Minutes \u21C4 seconds";
+    case "round": {
+      const sec = s.timer % 60;
+      if (sec < 30) s.timer -= sec; else s.timer += 60 - sec;   // X:30 rounds up
+      return "Rounded to the minute";
+    }
+    case "fast": s.speed = 0.5; return "Seconds are 2x faster";
+    case "slow": s.speed = 2; return "Seconds are 2x longer";
+    case "move": moveTimer(); return "";
+    case "bee": beeMode(); return "BEE MODE \u{1F41D}";
+  }
+  return "";
+}
+
+/* ---------- loop ---------- */
+let loop;
+function finish() {
+  s.running = false; s.done = true; clearTimeout(loop);
+  if (s.timer < 0) s.timer = 0;
+  draw(); save();
+}
+
+function step() {
+  if (s.frozen > 0) {
+    s.frozen--;
+  } else {
+    s.timer--;
+    if (s.timer > 0 && s.timer < MAX) {
+      const e = roll();
+      if (e) announce(applyEvent(e));
+    }
+  }
+  if (s.timer <= 0 || s.timer >= MAX) { finish(); return; }
+  draw(); save();
+  loop = setTimeout(step, TICK_MS * s.speed);
+}
+
+function start() {
+  if (s.running || s.done) return;
+  s.running = true; draw(); save();
+  loop = setTimeout(step, TICK_MS * s.speed);
+}
+function pause() { s.running = false; clearTimeout(loop); draw(); save(); }
+function reset(newStart) {
+  clearTimeout(loop);
+  Object.assign(s, { timer: newStart ?? START, speed: 1, frozen: 0, running: false, done: false });
+  document.body.classList.remove("bee");
+  const st = $("box").style; st.setProperty("--mx", "0px"); st.setProperty("--my", "0px");
+  $("note").classList.remove("show");
+  draw(); save();
+}
+
+/* ---------- inputs ---------- */
+const toggle = () => (s.running ? pause() : start());
+$("bStart").addEventListener("click", toggle);
+$("bReset").addEventListener("click", () => reset(Math.max(1, parseTime($("iStart").value, START))));
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  else if (e.key === "r" || e.key === "R") reset();
+});
+
+load();
+$("iStart").value = fmt(START);
+draw();
+if (s.running && !s.done) { s.running = false; start(); }
+else if (q.get("autostart") === "1" && !s.done) start();
+</script>
+</body>
+</html>
